@@ -210,6 +210,20 @@ func (c *Interpreter) IsRBACCmd() bool {
 	return c.cmd == canCmd
 }
 
+// IsWorkspaceCmd returns true if workspace cmd is detected.
+func (c *Interpreter) IsWorkspaceCmd() bool {
+	return workspaceCmd.Has(c.cmd)
+}
+
+// WorkspaceArg returns the workspace path argument.
+// Returns ("", true) for workspace command without argument, for autocomplete.
+func (c *Interpreter) WorkspaceArg() (string, bool) {
+	if !c.IsWorkspaceCmd() {
+		return "", false
+	}
+	return c.args[topicKey], true
+}
+
 // ContextArg returns context cmd arg.
 func (c *Interpreter) ContextArg() (string, bool) {
 	if c.IsContextCmd() || strings.Contains(c.line, contextFlag) {

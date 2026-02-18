@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/cache"
 	"k8s.io/apimachinery/pkg/version"
+	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/client-go/discovery/cached/disk"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -52,6 +54,7 @@ type APIClient struct {
 	cache             *cache.LRUExpireCache
 	connOK            bool
 	log               *slog.Logger
+	wsTree            *WorkspaceTree
 }
 
 // NewTestAPIClient for testing ONLY!!
@@ -579,6 +582,162 @@ func (a *APIClient) SwitchContext(name string) error {
 	a.config = NewConfig(a.config.flags)
 
 	return a.invalidateCache()
+}
+
+// SwitchWorkspace switches to a KCP workspace by modifying the server URL in memory.
+func (a *APIClient) SwitchWorkspace(workspacePath string) error {
+	slog.Debug("Switching KCP workspace", slogs.Workspace, workspacePath)
+
+	newServerURL, err := a.buildWorkspaceServerURL(workspacePath)
+	if err != nil {
+		return fmt.Errorf("failed to build workspace URL: %w", err)
+	}
+
+	slog.Debug("New workspace server URL", slogs.Workspace, workspacePath, slogs.URL, newServerURL)
+
+	if err := a.invalidateCache(); err != nil {
+		slog.Warn("Failed to invalidate cache", slogs.Error, err)
+	}
+	a.reset()
+	ResetMetrics()
+
+	// Create fresh flags with the new server URL
+	flags := genericclioptions.NewConfigFlags(UsePersistentConfig)
+	flags.KubeConfig = a.config.flags.KubeConfig
+	flags.Context = a.config.flags.Context
+	flags.Namespace = a.config.flags.Namespace
+	flags.Timeout = a.config.flags.Timeout
+	flags.Impersonate = a.config.flags.Impersonate
+	flags.ImpersonateGroup = a.config.flags.ImpersonateGroup
+	flags.ImpersonateUID = a.config.flags.ImpersonateUID
+	flags.APIServer = &newServerURL
+
+	a.config = NewConfig(flags)
+
+	// Invalidate and reload workspace tree
+	if a.wsTree != nil {
+		a.wsTree.Invalidate()
+		go a.wsTree.StartLoading(context.Background())
+	}
+
+	return a.invalidateCache()
+}
+
+// IsKCPCluster returns true if connected to a KCP cluster.
+// KCP clusters are identified by having "/clusters/" in the server URL path.
+func (a *APIClient) IsKCPCluster() bool {
+	cfg, err := a.RestConfig()
+	if err != nil {
+		return false
+	}
+	return strings.Contains(cfg.Host, "/clusters/")
+}
+
+// WorkspaceTree returns the workspace tree for KCP clusters.
+// Returns nil if not connected to a KCP cluster.
+func (a *APIClient) WorkspaceTree() *WorkspaceTree {
+	a.mx.RLock()
+	defer a.mx.RUnlock()
+	return a.wsTree
+}
+
+// InitWorkspaceTree initializes and starts loading the workspace tree.
+// Should be called after confirming this is a KCP cluster.
+func (a *APIClient) InitWorkspaceTree(ctx context.Context) {
+	if !a.IsKCPCluster() {
+		return
+	}
+
+	cfg, err := a.RestConfig()
+	if err != nil {
+		slog.Debug("Failed to get rest config for workspace tree", slogs.Error, err)
+		return
+	}
+
+	a.mx.Lock()
+	a.wsTree = NewWorkspaceTree(cfg, a.log)
+	a.mx.Unlock()
+
+	a.wsTree.StartLoading(ctx)
+}
+
+// buildWorkspaceServerURL constructs the new server URL for the given workspace path.
+// It supports both absolute and relative paths:
+//   - Absolute: starts with ":" (e.g., ":root:orgs") - replaces the entire workspace path
+//   - Relative: ".." goes up one level, "name" appends to current path
+func (a *APIClient) buildWorkspaceServerURL(workspacePath string) (string, error) {
+	cfg, err := a.RestConfig()
+	if err != nil {
+		return "", fmt.Errorf("failed to get rest config: %w", err)
+	}
+
+	currentURL, err := url.Parse(cfg.Host)
+	if err != nil {
+		return "", fmt.Errorf("failed to parse current server URL: %w", err)
+	}
+
+	// Extract current workspace path from URL
+	path := currentURL.Path
+	clustersIdx := strings.Index(path, "/clusters/")
+
+	var currentWorkspace string
+	if clustersIdx != -1 {
+		currentWorkspace = path[clustersIdx+len("/clusters/"):]
+	}
+
+	var newWorkspace string
+	if strings.HasPrefix(workspacePath, ":") {
+		// Absolute path - use as-is (without leading colon)
+		newWorkspace = strings.TrimPrefix(workspacePath, ":")
+	} else {
+		// Relative path - resolve against current workspace
+		newWorkspace = resolveRelativeWorkspace(currentWorkspace, workspacePath)
+	}
+
+	if clustersIdx == -1 {
+		currentURL.Path = "/clusters/" + newWorkspace
+	} else {
+		currentURL.Path = path[:clustersIdx] + "/clusters/" + newWorkspace
+	}
+
+	return currentURL.String(), nil
+}
+
+// resolveRelativeWorkspace resolves a relative workspace path against the current workspace.
+// Supports ".." for parent navigation and simple names for child navigation.
+// Examples:
+//   - current="root:orgs:demo", relative=".." -> "root:orgs"
+//   - current="root:orgs", relative="demo" -> "root:orgs:demo"
+//   - current="root:orgs", relative="../other" -> "root:other"
+func resolveRelativeWorkspace(current, relative string) string {
+	// Split current workspace into segments
+	var segments []string
+	if current != "" {
+		segments = strings.Split(current, ":")
+	}
+
+	// Process each part of the relative path
+	parts := strings.Split(relative, ":")
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if part == ".." {
+			// Go up one level
+			if len(segments) > 0 {
+				segments = segments[:len(segments)-1]
+			}
+		} else if part == "." {
+			// Current directory, no change
+			continue
+		} else {
+			// Append child workspace
+			segments = append(segments, part)
+		}
+	}
+
+	return strings.Join(segments, ":")
 }
 
 func (a *APIClient) reset() {

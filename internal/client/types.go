@@ -105,6 +105,12 @@ type Connection interface {
 	// SwitchContext switches cluster based on context.
 	SwitchContext(ctx string) error
 
+	// SwitchWorkspace switches to a KCP workspace.
+	SwitchWorkspace(workspacePath string) error
+
+	// IsKCPCluster returns true if connected to a KCP cluster.
+	IsKCPCluster() bool
+
 	// CachedDiscovery connects to discovery client.
 	CachedDiscovery() (*disk.CachedDiscoveryClient, error)
 
@@ -140,6 +146,10 @@ type Connection interface {
 
 	// IsActiveNamespace checks if given ns is active.
 	IsActiveNamespace(string) bool
+
+	// WorkspaceTree returns the workspace tree for KCP clusters.
+	// Returns nil if not connected to a KCP cluster.
+	WorkspaceTree() *WorkspaceTree
 }
 
 // CurrentMetrics tracks current cpu/mem.

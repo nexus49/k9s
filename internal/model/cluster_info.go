@@ -43,6 +43,7 @@ type ClusterMeta struct {
 	K9sVer, K9sLatest   string
 	K8sVer              string
 	Cpu, Mem, Ephemeral int
+	Workspace           string
 }
 
 // NewClusterMeta returns a new instance.
@@ -70,7 +71,8 @@ func (c *ClusterMeta) Deltas(n *ClusterMeta) bool {
 		c.User != n.User ||
 		c.K8sVer != n.K8sVer ||
 		c.K9sVer != n.K9sVer ||
-		c.K9sLatest != n.K9sLatest
+		c.K9sLatest != n.K9sLatest ||
+		c.Workspace != n.Workspace
 }
 
 // ClusterInfo models cluster metadata.
@@ -136,6 +138,7 @@ func (c *ClusterInfo) Refresh() {
 		data.Cluster = c.cluster.ClusterName()
 		data.User = c.cluster.UserName()
 		data.K8sVer = c.cluster.Version()
+		data.Workspace = c.cluster.Workspace()
 		ctx, cancel := context.WithTimeout(context.Background(), c.cluster.factory.Client().Config().CallTimeout())
 		defer cancel()
 		var mx client.ClusterMetrics

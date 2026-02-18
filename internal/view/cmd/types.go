@@ -74,4 +74,7 @@ var (
 		"xr",
 		"xray",
 	)
+	workspaceCmd = sets.New(
+		"use",
+	)
 )

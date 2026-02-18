@@ -14,7 +14,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const envFGNodeShell = "K9S_FEATURE_GATE_NODE_SHELL"
+const (
+	envFGNodeShell  = "K9S_FEATURE_GATE_NODE_SHELL"
+	envFGKCPSupport = "K9S_FEATURE_GATE_KCP_SUPPORT"
+)
 
 var invalidPathCharsRX = regexp.MustCompile(`[:/]+`)
 
@@ -30,6 +33,14 @@ func SanitizeFileName(name string) string {
 
 func defaultFGNodeShell() bool {
 	if a := os.Getenv(envFGNodeShell); a != "" {
+		return a == "true"
+	}
+
+	return false
+}
+
+func defaultFGKCPSupport() bool {
+	if a := os.Getenv(envFGKCPSupport); a != "" {
 		return a == "true"
 	}
 

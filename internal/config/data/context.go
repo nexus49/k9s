@@ -76,6 +76,9 @@ func (c *Context) Validate(conn client.Connection, _, clusterName string) {
 	if b := os.Getenv(envFGNodeShell); b != "" {
 		c.FeatureGates.NodeShell = defaultFGNodeShell()
 	}
+	if b := os.Getenv(envFGKCPSupport); b != "" {
+		c.FeatureGates.KCPSupport = defaultFGKCPSupport()
+	}
 
 	if c.Namespace == nil {
 		c.Namespace = NewNamespace()

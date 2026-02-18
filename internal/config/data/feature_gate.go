@@ -5,7 +5,8 @@ package data
 
 // FeatureGates represents K9s opt-in features.
 type FeatureGates struct {
-	NodeShell bool `yaml:"nodeShell"`
+	NodeShell  bool `yaml:"nodeShell"`
+	KCPSupport bool `yaml:"kcpSupport"`
 }
 
 // NewFeatureGates returns a new feature gate.

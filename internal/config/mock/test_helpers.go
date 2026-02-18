@@ -146,6 +146,12 @@ func (mockConnection) DialLogs() (kubernetes.Interface, error) {
 func (mockConnection) SwitchContext(string) error {
 	return nil
 }
+func (mockConnection) SwitchWorkspace(string) error {
+	return nil
+}
+func (mockConnection) IsKCPCluster() bool {
+	return false
+}
 func (mockConnection) CachedDiscovery() (*disk.CachedDiscoveryClient, error) {
 	return nil, nil
 }
@@ -181,4 +187,7 @@ func (mockConnection) ActiveNamespace() string {
 }
 func (mockConnection) IsActiveNamespace(string) bool {
 	return false
+}
+func (mockConnection) WorkspaceTree() *client.WorkspaceTree {
+	return nil
 }

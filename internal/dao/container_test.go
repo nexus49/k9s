@@ -51,6 +51,8 @@ func (*conn) Dial() (kubernetes.Interface, error)                      { return 
 func (*conn) DialLogs() (kubernetes.Interface, error)                  { return nil, nil }
 func (*conn) ConnectionOK() bool                                       { return true }
 func (*conn) SwitchContext(string) error                               { return nil }
+func (*conn) SwitchWorkspace(string) error                             { return nil }
+func (*conn) IsKCPCluster() bool                                       { return false }
 func (*conn) CachedDiscovery() (*disk.CachedDiscoveryClient, error)    { return nil, nil }
 func (*conn) RestConfig() (*restclient.Config, error)                  { return nil, nil }
 func (*conn) MXDial() (*versioned.Clientset, error)                    { return nil, nil }
@@ -69,6 +71,7 @@ func (*conn) ActiveNamespace() string                                  { return 
 func (*conn) IsValidNamespace(string) bool                             { return true }
 func (*conn) ValidNamespaceNames() (client.NamespaceNames, error)      { return nil, nil }
 func (*conn) IsActiveNamespace(string) bool                            { return false }
+func (*conn) WorkspaceTree() *client.WorkspaceTree                     { return nil }
 
 type podFactory struct{}
 

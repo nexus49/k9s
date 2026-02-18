@@ -120,6 +120,15 @@ func (c *Command) contextCmd(p *cmd.Interpreter, pushCmd bool) error {
 	return c.exec(p, gvr, c.componentFor(gvr, ct, v), true, pushCmd)
 }
 
+func (c *Command) workspaceCmd(p *cmd.Interpreter) error {
+	ws, ok := p.WorkspaceArg()
+	if !ok {
+		return fmt.Errorf("invalid command. use `use <workspace-path>`")
+	}
+
+	return c.app.switchWorkspace(ws)
+}
+
 func (*Command) namespaceCmd(p *cmd.Interpreter) bool {
 	ns, ok := p.NSArg()
 	if !ok {
@@ -295,6 +304,10 @@ func (c *Command) specialCmd(p *cmd.Interpreter, pushCmd bool) bool {
 		}
 	case p.IsContextCmd():
 		if err := c.contextCmd(p, pushCmd); err != nil {
+			c.app.Flash().Err(err)
+		}
+	case p.IsWorkspaceCmd() && c.app.isKCPCluster():
+		if err := c.workspaceCmd(p); err != nil {
 			c.app.Flash().Err(err)
 		}
 	case p.IsNamespaceCmd():

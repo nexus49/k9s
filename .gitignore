@@ -19,7 +19,7 @@ pod1.go
 .project
 faas
 .settings/*
-demos
+demosi
 /code
 kind
 *.snap

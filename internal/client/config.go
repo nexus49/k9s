@@ -254,6 +254,48 @@ func (c *Config) RenameContext(oldCtx, newCtx string) error {
 	return nil
 }
 
+// UpdateClusterServer updates the server URL for the current cluster in memory.
+// This does NOT persist to disk - it only affects the in-memory configuration.
+func (c *Config) UpdateClusterServer(serverURL string) error {
+	c.mx.Lock()
+	defer c.mx.Unlock()
+
+	clusterName, err := c.CurrentClusterName()
+	if err != nil {
+		return fmt.Errorf("failed to get current cluster: %w", err)
+	}
+
+	cfg, err := c.RawConfig()
+	if err != nil {
+		return fmt.Errorf("failed to get raw config: %w", err)
+	}
+
+	cluster, ok := cfg.Clusters[clusterName]
+	if !ok {
+		return fmt.Errorf("cluster %q not found", clusterName)
+	}
+
+	cluster.Server = serverURL
+
+	ctxName, _ := c.CurrentContextName()
+	flags := genericclioptions.NewConfigFlags(UsePersistentConfig)
+	flags.Context = &ctxName
+	flags.ClusterName = &clusterName
+	flags.Namespace = c.flags.Namespace
+	flags.Timeout = c.flags.Timeout
+	flags.KubeConfig = c.flags.KubeConfig
+	flags.Impersonate = c.flags.Impersonate
+	flags.ImpersonateGroup = c.flags.ImpersonateGroup
+	flags.ImpersonateUID = c.flags.ImpersonateUID
+	flags.Insecure = c.flags.Insecure
+	flags.BearerToken = c.flags.BearerToken
+	flags.APIServer = &serverURL
+
+	c.flags = flags
+
+	return nil
+}
+
 // ContextNames fetch all available contexts.
 func (c *Config) ContextNames() (map[string]struct{}, error) {
 	cfg, err := c.RawConfig()

@@ -65,7 +65,15 @@ func (c *ClusterInfo) hasMetrics() bool {
 }
 
 func (c *ClusterInfo) layout() {
-	for row, section := range []string{"Context", "Cluster", "User", "K9s Rev", "K8s Rev", "CPU", "MEM"} {
+	c.layoutWithWorkspace(false)
+}
+
+func (c *ClusterInfo) layoutWithWorkspace(hasWorkspace bool) {
+	sections := []string{"Context", "Cluster", "User", "K9s Rev", "K8s Rev", "CPU", "MEM"}
+	if hasWorkspace {
+		sections = []string{"Context", "Cluster", "Workspace", "User", "K9s Rev", "K8s Rev", "CPU", "MEM"}
+	}
+	for row, section := range sections {
 		c.SetCell(row, 0, c.sectionCell(section))
 		c.SetCell(row, 1, c.infoCell(render.NAValue))
 	}
@@ -109,11 +117,20 @@ func (*ClusterInfo) warnCell(s string, w bool) string {
 	return s
 }
 
+func (c *ClusterInfo) isKCPEnabled() bool {
+	ct, err := c.app.Config.K9s.ActiveContext()
+	if err != nil {
+		return false
+	}
+	return ct.FeatureGates.KCPSupport
+}
+
 // ClusterInfoChanged notifies the cluster meta was changed.
 func (c *ClusterInfo) ClusterInfoChanged(prev, curr *model.ClusterMeta) {
 	c.app.QueueUpdateDraw(func() {
 		c.Clear()
-		c.layout()
+		showWorkspace := curr.Workspace != "" && c.isKCPEnabled()
+		c.layoutWithWorkspace(showWorkspace)
 
 		context := curr.Context
 		if ic := ui.ROIndicator(c.app.Config.IsReadOnly(), c.app.Config.K9s.UI.NoIcons); ic != "" {
@@ -121,6 +138,9 @@ func (c *ClusterInfo) ClusterInfoChanged(prev, curr *model.ClusterMeta) {
 		}
 		row := c.setCell(0, context)
 		row = c.setCell(row, curr.Cluster)
+		if showWorkspace {
+			row = c.setCell(row, fmt.Sprintf("[mediumaquamarine::b]%s", curr.Workspace))
+		}
 		row = c.setCell(row, curr.User)
 		if curr.K9sLatest != "" {
 			row = c.setCell(row, fmt.Sprintf("%s ⚡️[cadetblue::b]%s", curr.K9sVer, curr.K9sLatest))

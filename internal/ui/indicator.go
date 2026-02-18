@@ -47,27 +47,61 @@ func (s *StatusIndicator) StylesChanged(styles *config.Styles) {
 	s.SetTextColor(styles.FgColor())
 }
 
-const statusIndicatorFmt = "[%s::b]K9s [%s::]%s [%s::]%s:%s:%s [%s::]%s[%s::]::[%s::]%s"
+const (
+	statusIndicatorFmt   = "[%s::b]K9s [%s::]%s [%s::]%s:%s:%s [%s::]%s[%s::]::[%s::]%s"
+	statusIndicatorWsFmt = "[%s::b]K9s [%s::]%s [%s::]%s:%s [mediumaquamarine::b]%s [%s::]%s [%s::]%s[%s::]::[%s::]%s"
+)
 
 // ClusterInfoUpdated notifies the cluster meta was updated.
 func (s *StatusIndicator) ClusterInfoUpdated(data *model.ClusterMeta) {
 	s.app.QueueUpdateDraw(func() {
-		s.SetPermanent(fmt.Sprintf(
-			statusIndicatorFmt,
+		s.SetPermanent(s.formatStatus(data, render.PrintPerc(data.Cpu), render.PrintPerc(data.Mem)))
+	})
+}
+
+func (s *StatusIndicator) isKCPEnabled() bool {
+	ct, err := s.app.Config.K9s.ActiveContext()
+	if err != nil {
+		return false
+	}
+	return ct.FeatureGates.KCPSupport
+}
+
+func (s *StatusIndicator) formatStatus(data *model.ClusterMeta, cpuStr, memStr string) string {
+	if data.Workspace != "" && s.isKCPEnabled() {
+		return fmt.Sprintf(
+			statusIndicatorWsFmt,
 			s.styles.Body().LogoColor.String(),
 			s.styles.K9s.Info.K9sRevColor.String(),
 			data.K9sVer,
 			s.styles.K9s.Info.FgColor.String(),
 			data.Context,
 			data.Cluster,
+			data.Workspace,
+			s.styles.K9s.Info.FgColor.String(),
 			data.K8sVer,
 			s.styles.K9s.Info.CPUColor.String(),
-			render.PrintPerc(data.Cpu),
+			cpuStr,
 			s.styles.Body().FgColor.String(),
 			s.styles.K9s.Info.MEMColor.String(),
-			render.PrintPerc(data.Mem),
-		))
-	})
+			memStr,
+		)
+	}
+	return fmt.Sprintf(
+		statusIndicatorFmt,
+		s.styles.Body().LogoColor.String(),
+		s.styles.K9s.Info.K9sRevColor.String(),
+		data.K9sVer,
+		s.styles.K9s.Info.FgColor.String(),
+		data.Context,
+		data.Cluster,
+		data.K8sVer,
+		s.styles.K9s.Info.CPUColor.String(),
+		cpuStr,
+		s.styles.Body().FgColor.String(),
+		s.styles.K9s.Info.MEMColor.String(),
+		memStr,
+	)
 }
 
 // ClusterInfoChanged notifies the cluster meta was changed.
@@ -76,21 +110,7 @@ func (s *StatusIndicator) ClusterInfoChanged(prev, cur *model.ClusterMeta) {
 		return
 	}
 	s.app.QueueUpdateDraw(func() {
-		s.SetPermanent(fmt.Sprintf(
-			statusIndicatorFmt,
-			s.styles.Body().LogoColor.String(),
-			s.styles.K9s.Info.K9sRevColor.String(),
-			cur.K9sVer,
-			s.styles.K9s.Info.FgColor.String(),
-			cur.Context,
-			cur.Cluster,
-			cur.K8sVer,
-			s.styles.K9s.Info.CPUColor.String(),
-			AsPercDelta(prev.Cpu, cur.Cpu),
-			s.styles.Body().FgColor.String(),
-			s.styles.K9s.Info.MEMColor.String(),
-			AsPercDelta(prev.Cpu, cur.Mem),
-		))
+		s.SetPermanent(s.formatStatus(cur, AsPercDelta(prev.Cpu, cur.Cpu), AsPercDelta(prev.Cpu, cur.Mem)))
 	})
 }
 

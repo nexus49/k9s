@@ -71,6 +71,11 @@ func newArgs(p *Interpreter, aa []string) args {
 					arguments[topicKey] = strings.ToLower(a)
 				}
 
+			case p.IsWorkspaceCmd():
+				if _, ok := arguments[topicKey]; !ok {
+					arguments[topicKey] = a
+				}
+
 			default:
 				arguments[nsKey] = strings.ToLower(a)
 			}

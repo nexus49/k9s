@@ -6,6 +6,7 @@ package model
 import (
 	"context"
 	"errors"
+	"regexp"
 	"time"
 
 	"github.com/derailed/k9s/internal/client"
@@ -90,6 +91,24 @@ func (c *Cluster) UserName() string {
 		return client.NA
 	}
 	return n
+}
+
+// kcpWorkspaceRx matches KCP workspace paths in cluster URLs.
+// Matches URLs like: https://host/clusters/root:orgs:myorg
+var kcpWorkspaceRx = regexp.MustCompile(`/clusters/([^/]+)$`)
+
+// Workspace returns the KCP workspace path if connected to a KCP cluster.
+// Returns empty string if not a KCP cluster.
+func (c *Cluster) Workspace() string {
+	cfg, err := c.factory.Client().RestConfig()
+	if err != nil || cfg == nil {
+		return ""
+	}
+	matches := kcpWorkspaceRx.FindStringSubmatch(cfg.Host)
+	if len(matches) < 2 {
+		return ""
+	}
+	return matches[1]
 }
 
 // Metrics gathers node level metrics and compute utilization percentages.

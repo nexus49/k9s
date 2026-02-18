@@ -194,6 +194,18 @@ func (a *App) suggestCommand() model.SuggestionFunc {
 		slog.Error("Failed to list contexts", slogs.Error, err)
 	}
 
+	// Create workspace children lookup function using cached tree
+	var wsChildren cmd.WorkspaceChildrenFn
+	if a.isKCPCluster() {
+		wsChildren = func(path string) []string {
+			tree := a.factory.Client().WorkspaceTree()
+			if tree == nil {
+				return nil
+			}
+			return tree.ChildrenAt(path)
+		}
+	}
+
 	return func(s string) (entries sort.StringSlice) {
 		if s == "" {
 			if a.cmdHistory.Empty() {
@@ -213,7 +225,7 @@ func (a *App) suggestCommand() model.SuggestionFunc {
 		if err != nil {
 			slog.Error("Failed to obtain list of namespaces", slogs.Error, err)
 		}
-		entries = append(entries, cmd.SuggestSubCommand(s, namespaceNames, contextNames)...)
+		entries = append(entries, cmd.SuggestSubCommand(s, namespaceNames, contextNames, wsChildren)...)
 		if len(entries) == 0 {
 			return nil
 		}
@@ -473,7 +485,11 @@ func (a *App) switchContext(ci *cmd.Interpreter, force bool) error {
 		p := cmd.NewInterpreter(a.Config.ActiveView())
 		p.ResetContextArg()
 		if p.IsContextCmd() {
-			a.Config.SetActiveView(client.PodGVR.String())
+			if a.isKCPCluster() {
+				a.Config.SetActiveView(client.LcGVR.String())
+			} else {
+				a.Config.SetActiveView(client.PodGVR.String())
+			}
 		}
 		ns := a.Config.ActiveNamespace()
 		if !a.Conn().IsValidNamespace(ns) {
@@ -523,6 +539,55 @@ func (a *App) switchContext(ci *cmd.Interpreter, force bool) error {
 func (a *App) initFactory(ns string) {
 	a.factory.Terminate()
 	a.factory.Start(ns)
+
+	// Initialize workspace tree for KCP clusters
+	if a.isKCPCluster() {
+		if apiClient, ok := a.factory.Client().(*client.APIClient); ok {
+			apiClient.InitWorkspaceTree(context.Background())
+		}
+	}
+}
+
+func (a *App) switchWorkspace(workspacePath string) error {
+	a.Flash().Infof("Switching to workspace: %s", workspacePath)
+
+	if err := a.Conn().SwitchWorkspace(workspacePath); err != nil {
+		return err
+	}
+
+	a.Halt()
+	defer a.Resume()
+	{
+		ns := a.Config.ActiveNamespace()
+		a.initFactory(ns)
+
+		if err := a.command.Reset(a.Config.ContextAliasesPath(), true); err != nil {
+			slog.Warn("Failed to reset command aliases", slogs.Error, err)
+		}
+
+		a.Flash().Infof("Switched to workspace: %s", workspacePath)
+		a.gotoResource(a.Config.ActiveView(), "", true, true)
+
+		if a.clusterModel != nil {
+			a.clusterModel.Reset(a.factory)
+		}
+	}
+
+	return nil
+}
+
+func (a *App) isKCPCluster() bool {
+	if a.Conn() == nil {
+		return false
+	}
+	if !a.Conn().IsKCPCluster() {
+		return false
+	}
+	ct, err := a.Config.K9s.ActiveContext()
+	if err != nil {
+		return false
+	}
+	return ct.FeatureGates.KCPSupport
 }
 
 // BailOut exists the application.

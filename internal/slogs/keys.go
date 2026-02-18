@@ -82,6 +82,9 @@ const (
 	// Context tracks a context logger key.
 	Context = "context"
 
+	// Workspace tracks a workspace logger key.
+	Workspace = "workspace"
+
 	// Cluster tracks a cluster logger key.
 	Cluster = "cluster"
 

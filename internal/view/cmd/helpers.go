@@ -61,8 +61,12 @@ func ShouldAddSuggest(command, suggest string) (string, bool) {
 	return "", false
 }
 
-// SuggestSubCommand suggests namespaces or contexts based on current command.
-func SuggestSubCommand(command string, namespaces client.NamespaceNames, contexts []string) []string {
+// WorkspaceChildrenFn returns child workspace names at a given path.
+// If path is empty, returns children of current workspace.
+type WorkspaceChildrenFn func(path string) []string
+
+// SuggestSubCommand suggests namespaces, contexts, or workspaces based on current command.
+func SuggestSubCommand(command string, namespaces client.NamespaceNames, contexts []string, wsChildren WorkspaceChildrenFn) []string {
 	p := NewInterpreter(command)
 	var suggests []string
 	switch {
@@ -82,6 +86,13 @@ func SuggestSubCommand(command string, namespaces client.NamespaceNames, context
 			return nil
 		}
 		suggests = completeCtx(command, n, contexts)
+
+	case p.IsWorkspaceCmd():
+		ws, ok := p.WorkspaceArg()
+		if !ok {
+			return nil
+		}
+		suggests = completeWorkspace(command, ws, wsChildren)
 
 	case p.HasNS():
 		if n, ok := p.HasContext(); ok {
@@ -127,6 +138,77 @@ func completeCtx(command, s string, contexts []string) []string {
 	for _, ctxName := range contexts {
 		if suggest, ok := ShouldAddSuggest(s, ctxName); ok {
 			if s == "" && !strings.HasSuffix(command, " ") {
+				suggests = append(suggests, " "+suggest)
+				continue
+			}
+			suggests = append(suggests, suggest)
+		}
+	}
+
+	return suggests
+}
+
+func completeWorkspace(command, s string, wsChildren WorkspaceChildrenFn) []string {
+	if wsChildren == nil {
+		return nil
+	}
+
+	var suggests []string
+	originalInput := s
+
+	// For relative paths (not starting with :), suggest ".." for parent navigation
+	if !strings.HasPrefix(originalInput, ":") {
+		// Check if ".." matches the current input prefix
+		const parentNav = ".."
+		sLower := strings.ToLower(s)
+		if strings.HasPrefix(parentNav, sLower) && parentNav != sLower {
+			suffix := strings.TrimPrefix(parentNav, sLower)
+			if s == "" && !strings.HasSuffix(command, " ") {
+				suggests = append(suggests, " "+suffix)
+			} else {
+				suggests = append(suggests, suffix)
+			}
+		}
+	}
+
+	// Determine the workspace path to query and the prefix to match
+	var queryPath, matchPrefix string
+	var matchRootName bool
+	if strings.HasPrefix(originalInput, ":") {
+		// Absolute path: parse to find parent path and child prefix
+		// e.g., ":root:orgs:my" -> queryPath="root:orgs", matchPrefix="my"
+		pathWithoutColon := strings.TrimPrefix(originalInput, ":")
+		lastColon := strings.LastIndex(pathWithoutColon, ":")
+		if lastColon == -1 {
+			// Just ":" or ":foo" - match against the root workspace name itself
+			matchRootName = true
+			matchPrefix = pathWithoutColon
+		} else {
+			// ":root:orgs:my" -> query "root:orgs", match "my"
+			queryPath = pathWithoutColon[:lastColon]
+			matchPrefix = pathWithoutColon[lastColon+1:]
+		}
+	} else {
+		// Relative path: query current workspace, match the input
+		queryPath = "" // empty means current workspace
+		matchPrefix = s
+	}
+
+	// Get workspaces from cache
+	var workspaces []string
+	if matchRootName {
+		// For absolute paths like ":" or ":r", match against root workspace name
+		// The root workspace name is typically "root"
+		workspaces = []string{"root"}
+	} else {
+		workspaces = wsChildren(queryPath)
+	}
+
+	matchPrefixLower := strings.ToLower(matchPrefix)
+	for _, ws := range workspaces {
+		wsLower := strings.ToLower(ws)
+		if suggest, ok := ShouldAddSuggest(matchPrefixLower, wsLower); ok {
+			if matchPrefix == "" && !strings.HasSuffix(command, " ") && !strings.HasSuffix(command, ":") {
 				suggests = append(suggests, " "+suggest)
 				continue
 			}

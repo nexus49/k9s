@@ -67,6 +67,9 @@ var (
 	HlpGVR = NewGVR("help")
 	QGVR   = NewGVR("quit")
 
+	// KCP...
+	LcGVR = NewGVR("core.kcp.io/v1alpha1/logicalclusters")
+
 	// Helm...
 	HmGVR  = NewGVR("helm")
 	HmhGVR = NewGVR("helm-history")
